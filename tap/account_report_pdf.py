@@ -266,9 +266,10 @@ class ScoreTrack(Flowable):
     """
 
     def __init__(self, pre: float | None, post: float | None, target: float | None = None, *,
-                 width: float = 280, height: float = 40, gap: bool = False, base=GREY, notch=colors.white):
+                 width: float = 280, height: float = 40, gap: bool = False, base=GREY, notch=colors.white,
+                 labels: tuple[str, str] = ("교육 전", "교육 후")):
         super().__init__()
-        self.pre, self.post, self.target = pre, post, target
+        self.pre, self.post, self.target, self.labels = pre, post, target, labels
         self.width, self.height, self.gap, self.base, self.notch = width, height, gap, base, notch
 
     def wrap(self, available_width, available_height):
@@ -319,7 +320,9 @@ class ScoreTrack(Flowable):
             c.setLineWidth(1.4)
             c.circle(at(post), y, 5.4, stroke=1, fill=1)
         # The numbers sit beside the bar, each with the marker it belongs to.
-        for value, label, right_aligned, ink in ((pre, "교육 전", True, MUTED), (post, "교육 후", False, INK)):
+        for value, label, right_aligned, ink in ((pre, self.labels[0], True, MUTED), (post, self.labels[1], False, INK)):
+            if not label:
+                continue  # a one-score track (the pre-only report) leaves the left side empty
             label_width = pdfmetrics.stringWidth(label, "TAPMedium", 6.6)
             left = side - label_width - 8 if right_aligned else self.width - side
             if right_aligned:
@@ -346,9 +349,10 @@ class ScoreTrack(Flowable):
 class ChangeBars(Flowable):
     """Change per competency as bars from a zero line. A competency without a comparable score gets a word, not a bar."""
 
-    def __init__(self, rows: list[Mapping[str, Any]], width: float, height: float, is_org: bool = False):
+    def __init__(self, rows: list[Mapping[str, Any]], width: float, height: float, is_org: bool = False, color_of=None):
         super().__init__()
         self.rows, self.width, self.height, self.is_org = rows, width, height, is_org
+        self.color_of = color_of or (lambda change: {"하락": WARN, "유지": MUTED}.get(effect_level(change), TEAL))
 
     def wrap(self, available_width, available_height):
         return self.width, self.height
@@ -376,7 +380,7 @@ class ChangeBars(Flowable):
                 c.setFont("TAPMedium", 7.4)
                 c.drawRightString(self.width, y - 2.7, "비공개" if self.is_org and row["valid_n"] < 5 else "미산출")
                 continue
-            color = {"하락": WARN, "유지": MUTED}.get(effect_level(change), TEAL)
+            color = self.color_of(change)
             length, thickness = scale * abs(change), min(7, pitch - 4)
             c.setFillColor(color)
             if length > .4:
@@ -526,12 +530,15 @@ def _columns(left: Any, right: Any, widths: tuple[float, float], gap: float = 12
 class Radar(Flowable):
     """All axes retained. An axis without a score gets no point, never a zero: its label says so, and the
     line joins the scored axes on either side so the profile is always one closed shape."""
-    def __init__(self, rows: list[Mapping[str, Any]], width: float = 280, height: float = 245):
+    PRE_POST = (("pre_score", "교육 전", PRE, (3, 2)), ("post_score", "교육 후", TEAL, ()))
+
+    def __init__(self, rows: list[Mapping[str, Any]], width: float = 280, height: float = 245, series=PRE_POST):
         super().__init__()
-        self.rows, self.width, self.height = rows, width, height
+        self.rows, self.width, self.height, self.series = rows, width, height, series
 
     def draw(self):
         c, n = self.canv, len(self.rows)
+        (first_key, first_label, *_), (second_key, second_label, *_) = self.series
         if not n:
             empty = _p("선택한 역량이 없습니다.", color=MUTED)
             empty.wrap(self.width - 16, self.height)
@@ -554,7 +561,7 @@ class Radar(Flowable):
                 c.circle(cx, cy, radius * step / 5)
         for i, row in enumerate(self.rows):
             c.saveState()
-            if row.get("pre_score") is None and row.get("post_score") is None:
+            if row.get(first_key) is None and row.get(second_key) is None:
                 c.setStrokeColor(FAINT)
                 c.setLineWidth(.7)
                 c.setDash([2, 2.2])
@@ -565,20 +572,20 @@ class Radar(Flowable):
             x = cx + (radius + 24) * math.cos(angles[i])
             y = cy + (radius + 24) * math.sin(angles[i])
             axis_name = row["factor_name_ko"] if len(row["factor_name_ko"]) <= 22 else f"역량 {row['_axis_number']:02d}"
-            pre_missing, post_missing = row.get("pre_score") is None, row.get("post_score") is None
+            pre_missing, post_missing = row.get(first_key) is None, row.get(second_key) is None
             note = (("비공개" if row.get("_hidden") else "미산출") if pre_missing and post_missing
-                    else "교육 전 미산출" if pre_missing else "교육 후 미산출" if post_missing else "")
+                    else f"{first_label} 미산출" if pre_missing else f"{second_label} 미산출" if post_missing else "")
             name = _p(escape(axis_name) + (f'<br/><font name="TAPMedium" size="6.8" color="#9a9890">({note})</font>' if note else ""),
                       size=8.2, align=TA_CENTER, bold=True, leading=10.5, color=FAINT if pre_missing and post_missing else INK, markup=True)
             w = min(76, self.width / 3)
             _, h = name.wrap(w, 200)
             name.drawOn(c, max(0, min(self.width - w, x - w / 2)), y - h / 2)
-        for key, color, dash in (("pre_score", PRE, [3, 2]), ("post_score", TEAL, [])):
+        for index, (key, _, color, dash) in enumerate(self.series):
             values = [row.get(key) for row in self.rows]
             c.setStrokeColor(color)
             c.setFillColor(color)
             c.setLineWidth(1.8)
-            c.setDash(dash)
+            c.setDash(list(dash))
             scored = [i for i, value in enumerate(values) if value is not None]
             if n >= 3 and len(scored) >= 3:
                 # The shape runs through every axis that has a score and skips the ones that do not.
@@ -589,7 +596,7 @@ class Radar(Flowable):
                 path.close()
                 c.saveState()
                 c.setLineJoin(1)
-                c.setFillAlpha(.12 if key == "pre_score" else .07)
+                c.setFillAlpha(.12 if index == 0 else .07)
                 c.drawPath(path, fill=1, stroke=1)
                 c.restoreState()
             elif len(scored) == 2 and n >= 3:
@@ -611,7 +618,7 @@ class Radar(Flowable):
             c.setFillColor(MUTED)
             c.drawCentredString(x, y - 2.2, str(step))
         c.setFont("TAPMedium", 8)
-        for x, text, color in ((self.width / 2 - 65, "교육 전", PRE), (self.width / 2 + 14, "교육 후", TEAL)):
+        for x, (_, text, color, _) in zip((self.width / 2 - 65, self.width / 2 + 14), self.series):
             c.setFillColor(color)
             c.circle(x, 7, 3, fill=1, stroke=0)
             c.setFillColor(INK)
@@ -1163,6 +1170,271 @@ def build_report_pdf(project: Mapping[str, Any], rows: list[Mapping[str, Any]], 
         story.extend(_followup_story(transfer, courses, width, holds=holds or ()))
     if not prepared:
         story.extend([Spacer(1, 4), *rules])
+
+    def page(canvas, document):
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor("#f7f8f9"))
+        canvas.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+        canvas.setStrokeColor(LINE)
+        canvas.line(36, 32, page_w - 36, 32)
+        canvas.setFillColor(MUTED)
+        canvas.setFont("TAPMedium", 7)
+        canvas.drawString(36, 20, f"KMA TAP.  |  {generated}  |  {RULE_VERSION}")
+        canvas.drawRightString(page_w - 36, 20, str(document.page))
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=page, onLaterPages=page)
+    return output.getvalue()
+
+
+# ---------------------------------------------------------------- pre-only individual report
+
+PRE_GAP_CHIPS = {"목표 도달": (PALE, TEAL), "목표 근접": (GREY, MUTED), "보완 필요": (WARN_PALE, WARN)}
+
+
+def _band(score: float) -> str:
+    return ("높음" if score >= 4.2 else "비교적 높음" if score >= 3.4 else "중간" if score >= 2.6
+            else "낮음" if score >= 1.8 else "매우 낮음")
+
+
+def _pre_guidance(row: Mapping[str, Any]) -> str:
+    score = row.get("pre_score")
+    if score is None:
+        return f"유효문항이 부족해 산출하지 않았습니다. 수행 기회 없음 {row.get('na_items', 0)}개, 전체 {row.get('total_items', 0)}문항입니다."
+    return {"높음": "행동 빈도가 높습니다. 교육에서 배운 방법을 더해 다른 업무에도 넓혀 보세요.",
+            "비교적 높음": "행동 빈도가 비교적 높습니다. 잘 되는 상황과 잘 안 되는 상황을 나눠 교육에서 확인해 보세요.",
+            "중간": "행동 빈도가 중간 수준입니다. 교육에서 다룰 행동 하나를 정해 두고 업무에서 반복해 보세요.",
+            "낮음": "행동 빈도가 낮습니다. 이 행동을 적용할 업무와 시점부터 정해 두세요.",
+            "매우 낮음": "행동 빈도가 매우 낮습니다. 교육에서 작은 실습 과제로 시작해 보세요."}[_band(score)]
+
+
+def _gap_level(gap: float | None) -> str:
+    if gap is None:
+        return "미산출"
+    return "목표 도달" if gap >= 0 else "보완 필요" if gap <= -0.2 else "목표 근접"
+
+
+def prepare_pre_rows(rows: list[Mapping[str, Any]], targets: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    """scoring.score_responses rows (pre phase) with the score, target and gap the report prints."""
+    prepared = []
+    for axis_number, raw in enumerate(rows, 1):
+        row = dict(raw)
+        pre = _score(row.get("score_1_to_5"))
+        target = _score((targets or {}).get(str(row.get("factor_code")), row.get("target_mean"))) or 3.5
+        row.update(_axis_number=axis_number, pre_score=pre, target_score=target,
+                   factor_name_ko=str(row.get("factor_name_ko") or row.get("factor_code") or "역량"),
+                   change=round(round(pre, 2) - round(target, 2), 2) if pre is not None else None)
+        row["tier"], row["module_group"] = _tier(row)
+        prepared.append(row)
+    return prepared
+
+
+def _pre_card(index: int, row: Mapping[str, Any], width: float) -> Table:
+    """One competency in one short row: name and guide, the 1~5 track with the target, the gap."""
+    padding = 7
+    inner = width - 2 * padding
+    level = _gap_level(row["change"])
+    fill, ink = PRE_GAP_CHIPS.get(level, (GREY, MUTED))
+    widths = [inner * .37, inner * .42, inner * .21]
+    value = (_p("유효응답 부족", size=7.8, color=MUTED, align=TA_RIGHT) if row["change"] is None else
+             _p('<font name="TAPMedium" size="7.2" color="#6e6d66">목표 대비 </font>' + _fmt(row["change"], True), size=12.5, bold=True,
+                color=WARN if level == "보완 필요" else INK, align=TA_RIGHT, leading=14, markup=True))
+    # The number and tier ride on the name line: a line of their own made six cards too tall for one page.
+    left = [_p(f'<font color="#1769ff">{index:02d}</font>  {escape(row["factor_name_ko"])}'
+               f'<font name="TAPMedium" size="6.8" color="#6e6d66">  {escape(row["module_group"])}</font>', size=11, bold=True, leading=13, markup=True),
+            Spacer(1, 2), _p(_pre_guidance(row), size=7.6, color=MUTED, leading=10.2)]
+    top = Table([[left, ScoreTrack(None, row["pre_score"], row["target_score"], width=widths[1] - 8, height=36, gap=True, labels=("", "교육 전")),
+                  [value, Spacer(1, 3), Chip(level, fill, ink, size=6.6)]]], colWidths=widths)
+    top.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (2, 0), (2, 0), "RIGHT"), *_FLAT,
+                             ("LEFTPADDING", (1, 0), (1, 0), 6)]))
+    return _panel([top], width, padding=padding)
+
+
+def _pre_course_story(courses: list[Mapping[str, Any]], width: float) -> list[Any]:
+    """The pre report's course picks, compact: one band per competency, its courses two to a row."""
+    head: list[Any] = [Spacer(1, 4), _p("보완 학습 제안", size=16, bold=True), Spacer(1, 3),
+                       _p("교육 전 점수가 목표보다 0.2점 이상 낮은 역량을 차이가 큰 순서로 골랐습니다. 버튼을 누르면 KMA 과정 페이지가 열립니다.",
+                          size=8, color=MUTED), Spacer(1, 6)]
+    if not courses:
+        return [KeepTogether(head + [_panel([_p("목표보다 0.2점 이상 낮은 역량이 없어 제안할 과정이 없습니다.", size=9)], width, padding=10)])]
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for course in courses:
+        groups.setdefault(str(course["factor_name_ko"]), []).append(course)
+    inner = width - 20
+    half = (inner - 12) / 2
+    story: list[Any] = []
+    number = 1
+    for name, group in groups.items():
+        reason = str(group[0].get("reason") or "")
+        band = Table([[_inline(Chip("보완 역량", size=6.6), _p(name, size=10.5, bold=True), inner * .45, gap=6),
+                       _p(reason, size=7.8, bold=True, color=TEAL, align=TA_RIGHT)]], colWidths=[inner * .45, inner * .55])
+        band.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_FLAT]))
+        cells = []
+        for course in group:
+            source = str(course.get("source", ""))
+            label = SOURCE_LABELS.get(source) or course.get("delivery_label")
+            meta = [f'<font name="TAPBold" color="{SOURCE_COLORS.get(source, "#6e6d66")}">{escape(str(label))}</font>'] if label else []
+            if course.get("schedule"):
+                meta.append(escape(str(course["schedule"])))
+            url = str(course.get("url") or "")
+            cell: list[Any] = [_inline(NumberBadge(number), _p(unicodedata.normalize("NFKC", str(course["title"])), size=8.6, bold=True, leading=11),
+                                       half, gap=5)]
+            if meta:
+                cell.extend([Spacer(1, 2), _p("  ·  ".join(meta), size=7.2, color=MUTED, markup=True, leading=9.5)])
+            if url.startswith(("https://", "http://")):
+                cell.extend([Spacer(1, 4), LinkButton(BUTTON_LABELS.get(source, "KMA에서 과정 찾기"), url, width=96, height=17, size=7.2)])
+            cells.append(cell)
+            number += 1
+        rows = [cells[i:i + 2] + ([""] if len(cells[i:i + 2]) == 1 else []) for i in range(0, len(cells), 2)]
+        grid = Table(rows, colWidths=[half, half], spaceBefore=0)
+        grid.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), *_FLAT, ("LEFTPADDING", (1, 0), (1, -1), 12),
+                                  ("TOPPADDING", (0, 1), (-1, -1), 8)]))
+        block = Table([[band], [grid]], colWidths=[width], cornerRadii=[10, 10, 10, 10])
+        block.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), PALE), ("BACKGROUND", (0, 1), (0, 1), colors.white),
+            ("BOX", (0, 0), (-1, -1), .6, LINE), ("LINEBELOW", (0, 0), (0, 0), .6, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+        story.extend([KeepTogether(head + [block]), Spacer(1, 6)])
+        head = []
+    return story
+
+
+def _pre_tiles(scored: list[Mapping[str, Any]], width: float) -> Table | None:
+    if len(scored) < 2:
+        return None
+    total, padding, gap = len(scored), 9, 8
+    reached = sum(row["change"] >= 0 for row in scored)
+    short = sum(row["change"] <= -0.2 for row in scored)
+    best = max(scored, key=lambda row: row["pre_score"])
+    tile_width = (width - gap * 2) / 3
+    inner = tile_width - 2 * padding
+    tiles: list[list[Any]] = []
+    for label, count, color in (("목표에 도달한 역량", reached, TEAL), ("보완이 필요한 역량", short, WARN)):
+        ink = "#161614" if count == 0 else color.hexval().replace("0x", "#")
+        tiles.append([_p(label, size=8, color=MUTED), Spacer(1, 2),
+                      _p(f'<font color="{ink}">{count}</font><font name="TAPMedium" size="8.5" color="#6e6d66"> / {total}개</font>',
+                         size=18, bold=True, leading=21, markup=True), Spacer(1, 4), RatioBar(count / total, color, inner)])
+    tied = sum(row["pre_score"] == best["pre_score"] for row in scored) - 1
+    others = f" 외 {tied}개" if tied else ""
+    tiles.append([_p("행동 빈도가 가장 높은 역량", size=8, color=MUTED), Spacer(1, 4),
+                  _p(_fit(best["factor_name_ko"], "TAPBold", 11.5, inner - pdfmetrics.stringWidth(others, "TAPBold", 11.5)) + others,
+                     size=11.5, bold=True, leading=14),
+                  Spacer(1, 2), _p(f"{_fmt(best['pre_score'])}점", size=9.5, bold=True, color=TEAL)])
+    heights = [_height(_panel(items, tile_width, padding=padding), tile_width) for items in tiles]
+    cells: list[Any] = []
+    for items, height in zip(tiles, heights):
+        cells.extend([_panel(items + [Spacer(1, max(heights) - height)] if max(heights) - height > .5 else items, tile_width, padding=padding), ""])
+    table = Table([cells[:-1]], colWidths=[tile_width, gap, tile_width, gap, tile_width])
+    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), *_FLAT]))
+    return table
+
+
+def build_pre_report_pdf(project: Mapping[str, Any], rows: list[Mapping[str, Any]], *, subject: str,
+                         courses: list[Mapping[str, Any]] | None = None) -> bytes:
+    """One person's report after the pre assessment alone: where each competency stands against its target.
+
+    ``rows`` are scoring.score_responses rows for the pre phase; ``courses`` are the same picks as the
+    participant's pre result screen. Nothing here compares before and after.
+    """
+    config = project.get("config") or {}
+    prepared = prepare_pre_rows(rows, config.get("target_means"))
+    scored = [row for row in prepared if row["pre_score"] is not None]
+    missing = [row for row in prepared if row["pre_score"] is None]
+    _fonts()
+    output = BytesIO()
+    page_w, page_h = A4
+    width = page_w - 72
+    generated = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y.%m.%d")
+    doc = SimpleDocTemplate(output, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=39, bottomMargin=42,
+                            title="KMA TAP 개인 교육 전 리포트", author="KMA TAP", pageCompression=1)
+    story: list[Any] = [_p("KMA TAP.", size=20, bold=True, color=TEAL), Spacer(1, 5),
+        _p("개인 교육 전 리포트", size=22, bold=True), Spacer(1, 9),
+        _p(f"{project.get('company_name') or '회원사'}  |  {project.get('name') or '교육 프로젝트'}", size=10, bold=True),
+        _p(f"교육명 {config.get('course_name') or '-'}  ·  교육일 {config.get('training_date') or '-'}", size=9, color=MUTED),
+        _p(f"보고 대상 {subject}  ·  최근 8주 행동빈도 자기보고", size=9, color=MUTED), Spacer(1, 15)]
+
+    average = round(mean(row["pre_score"] for row in scored), 2) if scored else None
+    if average is None:
+        level_items = [_p("현재 수준", size=11, bold=True), Spacer(1, 9), _p("미산출", size=25, bold=True, color=FAINT),
+                       Spacer(1, 5), _p("유효응답 부족", size=10)]
+        lines = ["산출할 수 있는 역량 점수가 없습니다.", "수행 기회 없음 응답이 많은지 확인해 주세요."]
+    else:
+        reached = sum(row["change"] >= 0 for row in scored)
+        short = sum(row["change"] <= -0.2 for row in scored)
+        level_items = [_p("현재 수준", size=11, bold=True), Spacer(1, 9), _p(_band(average), size=25, bold=True, color=TEAL),
+                       Spacer(1, 5), _p(f"평균 행동빈도 {_fmt(average)}점", size=10), Spacer(1, 7),
+                       _p("1~5점 · 교육 전 검사", size=8, color=MUTED)]
+        lines = [f"산출한 {len(scored)}개 역량의 평균 행동빈도는 {_fmt(average)}점으로 '{_band(average)}' 구간입니다.",
+                 f"목표에 도달한 역량은 {reached}개, 목표보다 0.2점 이상 낮은 역량은 {short}개입니다.",
+                 "교육 후 검사를 마치면 같은 문항으로 교육 전후 변화를 비교합니다."]
+    overview = [_p("결과 총평", size=13, bold=True), Spacer(1, 9), _p(lines[0], size=10.5, bold=True),
+                *[flowable for line in lines[1:] for flowable in (Spacer(1, 3), _p(line, size=9.6))], Spacer(1, 8),
+                _p(f"산출 {len(scored)} / 전체 {len(prepared)}개 역량" + (f" · 미산출 {len(missing)}개(유효응답 부족)" if missing else ""),
+                   size=8, color=MUTED)]
+    story.extend([_level_panels(level_items, overview, (155, width - 167), fills=(PALE, colors.white)), Spacer(1, 9)])
+    tiles = _pre_tiles(scored, width)
+    if tiles is not None:
+        story.extend([tiles, Spacer(1, 9)])
+
+    series = (("target_score", "목표", PRE, (3, 2)), ("pre_score", "교육 전", TEAL, ()))
+    for index, group in enumerate(_chart_groups(prepared)):
+        if index:
+            story.extend([PageBreak(), _p(f"역량 프로파일 {index + 1}", size=18, bold=True), Spacer(1, 16)])
+        radar_width = 302
+        chart: list[Any] = [_p("역량 프로파일", size=12, bold=True), Spacer(1, 3), Radar(group, radar_width - 28, 245, series=series),
+                            Spacer(1, 5), _p("1~5점 척도 · 점선은 목표", size=7.7, color=MUTED)]
+        names = [row["factor_name_ko"] for row in group if row["pre_score"] is None]
+        if names:
+            chart.extend([Spacer(1, 4), _panel([_inline(Chip("미산출", colors.white, MUTED, size=6.6, stroke=FAINT),
+                                                        _p(", ".join(names), size=7.8, bold=True), radar_width - 40, gap=6), Spacer(1, 2),
+                                                _p("유효응답이 부족해 점수가 없고, 도형에서 건너뛰었습니다.", size=7.2, color=MUTED)],
+                                               radar_width - 28, GREY, padding=6)])
+        guide_width = width - radar_width - 12
+        group_scored = [row for row in group if row["pre_score"] is not None]
+        guide: list[Any] = [_p("강점과 보완점", size=12, bold=True), Spacer(1, 9)]
+        if len(group_scored) >= 2:
+            strongest = max(group_scored, key=lambda row: row["pre_score"])
+            priority = min((row for row in group_scored if row is not strongest), key=lambda row: (row["change"], row["pre_score"]))
+            guide.extend([_p("강점 역량", size=9, color=TEAL, bold=True), _p(strongest["factor_name_ko"], size=11, bold=True), Spacer(1, 3),
+                          *_sentences(f"교육 전 {_fmt(strongest['pre_score'])}점으로 가장 높습니다. 교육 내용과 연결해 계속 활용하세요.", size=9),
+                          Spacer(1, 10), _p("먼저 보완할 역량", size=9, color=TEAL, bold=True), _p(priority["factor_name_ko"], size=11, bold=True),
+                          Spacer(1, 3), *_sentences(f"교육 전 {_fmt(priority['pre_score'])}점, 목표 {_fmt(priority['target_score'])}점입니다. "
+                                                    + _pre_guidance(priority), size=9)])
+        elif group_scored:
+            guide.extend([_p(group_scored[0]["factor_name_ko"], size=11, bold=True), Spacer(1, 3), *_sentences(_pre_guidance(group_scored[0]), size=9)])
+        else:
+            guide.append(_p("산출한 점수가 없어 강점과 보완점을 고르지 않았습니다.", size=9))
+        if group:
+            tight = len(group) * (11 if len(group) <= 8 else 10)
+            bars = lambda height: [*guide, Spacer(1, 9), HRFlowable(width="100%", thickness=.6, color=LINE, spaceBefore=0, spaceAfter=0),
+                                   Spacer(1, 8), _p("목표 대비 차이", size=9, color=TEAL, bold=True), Spacer(1, 5),
+                                   ChangeBars(group, guide_width - 32, height,
+                                              color_of=lambda gap: {"목표 도달": TEAL, "목표 근접": MUTED}.get(_gap_level(gap), WARN))]
+            room = _height(_panel(chart, radar_width, padding=14), radar_width) - _height(_panel(bars(tight), guide_width), guide_width)
+            guide = bars(tight + max(0, min(room, len(group) * 7)))
+        story.extend([_level_panels(chart, guide, (radar_width, guide_width), paddings=(14, 16)), Spacer(1, 9)])
+
+    legend: list[Any] = [_p("※ 목표 대비", size=7.8, bold=True, color=MUTED)]
+    widths = [56.0]
+    for level, span in (("목표 도달", "0.00 이상"), ("목표 근접", "-0.01~-0.19"), ("보완 필요", "-0.20 이하")):
+        chip = Chip(level, *PRE_GAP_CHIPS[level], size=6.8)
+        legend.extend([chip, _p(span, size=7.8, color=MUTED)])
+        widths.extend([chip.width + 5, pdfmetrics.stringWidth(span, "TAPMedium", 7.8) + 16])
+    row = Table([[*legend, ""]], colWidths=[*widths, max(0, width - 24 - sum(widths))])
+    row.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_FLAT]))
+    story.append(_panel([row], width, padding=9))
+
+    if prepared:
+        # No page break: the cards follow the first page and the courses follow the cards.
+        head = [_p("역량별 결과와 준비 가이드", size=16, bold=True), Spacer(1, 3),
+                _p("※ 행동빈도 구간: 높음 4.20 이상 / 비교적 높음 3.40~4.19 / 중간 2.60~3.39 / 낮음 1.80~2.59 / 매우 낮음 1.00~1.79",
+                   size=7.5, color=MUTED), Spacer(1, 6)]
+        for index, item in enumerate(prepared, 1):
+            card = _pre_card(index, item, width)
+            story.extend([KeepTogether(head + [card]) if index == 1 else card, Spacer(1, 4)])
+        story.append(Spacer(1, 4))
+    if courses is not None:
+        story.extend(_pre_course_story(courses, width))
 
     def page(canvas, document):
         canvas.saveState()

@@ -16,7 +16,7 @@ from tap.config import MIN_GROUP_N
 from tap.report_commentary import build_payload, stored_commentary
 from tap.report_commentary_ui import render_commentary
 from tap.data import questions_for_factors
-from tap.scoring import score_pre_post_responses
+from tap.scoring import score_pre_post_responses, score_responses
 
 
 COMPARE_NOTE = ("교육 전후 모두 1~5로 답한 문항만 비교합니다. 수행 기회 없음(0)은 빼고, 유효 문항이 부족하면 점수를 비웁니다. "
@@ -85,6 +85,20 @@ def individual_report_pdf(project: Mapping[str, Any], questions: list[dict[str, 
     courses = personal_courses(config, scores, interests, transfer)
     return build_report_pdf(project, rows, kind="individual", subject=subject, participant_count=1, courses=courses,
                             holds=personal_holds(config, scores, transfer))
+
+
+def personal_pre_courses(config: Mapping[str, Any], scores: list[Mapping[str, Any]], interests: Any = None) -> list[dict[str, Any]]:
+    """The participant's picks after the pre assessment alone, as the pre result screen shows them."""
+    return recommend_courses(config, scores, limit=6, score_key="score_1_to_5", interests={str(code): 1 for code in interests or []})
+
+
+def individual_pre_report_pdf(project: Mapping[str, Any], questions: list[dict[str, Any]], pre_responses: Mapping[str, Any],
+                              subject: str, *, interests: Any = None) -> bytes:
+    """One person's pre-only PDF: each competency against its target, and the courses for the gaps."""
+    from tap.account_report_pdf import build_pre_report_pdf
+    config = project.get("config") or {}
+    scores = score_responses(questions, pre_responses, config.get("target_means"), assessment_phase="pre")
+    return build_pre_report_pdf(project, scores, subject=subject, courses=personal_pre_courses(config, scores, interests))
 
 
 def export_report_pdf(store: Any, token: str, project: Mapping[str, Any], assignment_id: str | None = None) -> bytes:
