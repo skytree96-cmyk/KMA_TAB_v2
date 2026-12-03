@@ -425,29 +425,36 @@ def _manager_steps() -> list[str]:
             '<div class="tg-metric"><small>교육 전 검사 완료</small><strong>10 명 · 83%</strong></div>'
             '<div class="tg-metric"><small>교육 후 검사 완료</small><strong>8 명 · 67%</strong></div></div></div>'
             '<div class="tg-card"><div class="tg-sec">' + _pin(2) + '<i>②</i>조직 교육 전후 리포트</div>'
-            + _btn("조직 리포트 PDF 다운로드", pin=3, full=True) +
+            '<div class="tg-card" style="background:#eef3ff"><div class="tg-row">' + _pin(3) + '<b>✦ 한눈에 보는 해설</b></div>'
+            '<div class="tg-sub">고객지향이 가장 많이 올랐고, 도구·정보·권한 여건은 낮게 나왔습니다.</div>'
+            '<div class="tg-sub">다음에 할 일 · 1 업무 도구 권한 점검 · 2 사람 육성 후속 과정 검토</div>'
+            + _btn("다시 만들기 (이번 달 9회 남음)", "secondary") + '</div>'
+            + _btn("조직 리포트 PDF 다운로드", pin=4, full=True) +
             '<div class="tg-bars"><div>고객지향<p><i style="width:58%"></i><i class="after" style="width:76%"></i></p></div>'
             '<div>협업과 팀워크<p><i style="width:64%"></i><i class="after" style="width:72%"></i></p></div>'
             '<div>사람 육성<p><i style="width:50%"></i><i class="after" style="width:61%"></i></p></div></div></div>'
-            '<div class="tg-card" style="background:#f7f8f9"><div class="tg-sec">' + _pin(4) + '<i>③</i>현업전이 환경</div><div class="tg-row">'
+            '<div class="tg-card" style="background:#f7f8f9"><div class="tg-sec">' + _pin(5) + '<i>③</i>현업전이 환경</div><div class="tg-row">'
             '<div class="tg-metric"><small>적용 기회</small><strong>4.00 / 5</strong></div>'
             '<div class="tg-metric"><small>상사·리더 지원</small><strong>4.00 / 5</strong></div>'
             '<div class="tg-metric"><small>도구·정보·권한</small><strong style="color:#c2410c">2.40 / 5</strong></div>'
             '<div class="tg-metric"><small>시간·프로세스</small><strong>3.60 / 5</strong></div></div>'
             '<div class="tg-bars"><div>도구·정보·권한 부족<p><i class="after" style="width:75%"></i></p></div>'
             '<div>시간·프로세스 제약<p><i class="after" style="width:38%"></i></p></div></div></div>'
-            '<div class="tg-card" style="background:#eef3ff"><div class="tg-sec">' + _pin(5) + '<i>④</i>교육과정 검토 우선순위</div>'
+            '<div class="tg-card" style="background:#eef3ff"><div class="tg-sec">' + _pin(6) + '<i>④</i>교육과정 검토 우선순위</div>'
             '<div class="tg-sub">01 사람 육성 · 교육 후 2.90점, 목표 3.50점보다 0.60점 낮음</div>'
             '<div class="tg-mini"><span><i></i><b>[강남] 코칭 리더십</b><em>공개교육 · 최신 일정 보기</em></span>'
             '<span><i></i><b>멘탈관리 수업</b><em>이러닝 · 수강 페이지 보기</em></span>'
             '<span><i></i><b>자기관리와 사람관리</b><em>단체교육 문의 · 과정 안내 보기</em></span></div>'
             '<div class="tg-sub" style="color:#9a3412">조직 개선과제 · 협업과 팀워크: 도구·정보·권한 응답이 낮아 과정보다 업무 환경을 먼저 점검</div></div>'
-            '<div class="tg-row">' + _btn("조직 리포트 상세 CSV", "secondary", pin=6) + '</div>'
+            '<div class="tg-row">' + _btn("조직 리포트 상세 CSV", "secondary", pin=7) + '</div>'
         )),
         [
             ("참여 현황", "선택한 프로젝트의 배정 인원, 교육 전후 검사 완료 인원과 비교 가능 인원"),
             ("조직 교육 전후 리포트", "같은 참여자가 같은 문항에 답한 역량별 평균(1~5)의 교육 전후 비교. 표와 막대로 표시되며, 역량별 유효응답이 5명 이상일 때만 공개"),
-            ("조직 리포트 PDF 다운로드", "레이더 차트, 역량별 변화와 업무 적용 가이드, 현업전이 환경, 추천 과정을 담은 보고용 PDF. 과정마다 KMA 페이지로 가는 버튼이 있음"),
+            ("한눈에 보는 해설", "역량 변화, 부서 차이, 현업 적용 여건을 묶어 읽은 짧은 해설과 다음에 할 일. 공개된 집계 수치로만 자동 작성하며 개인 응답은 쓰지 않음. "
+             "<b>해설 만들기</b>를 누르면 20~40초 뒤 나타나고, 한 번 만들면 이 리포트를 여는 사람 모두에게 같은 해설이 보임. 프로젝트마다 한 달에 10번까지 만들 수 있음. "
+             "응답이 더 들어와 숫자가 바뀌면 작성 시점이 함께 표시되니 <b>새 숫자로 다시 만들기</b>로 갱신. 숫자는 아래 차트와 표가 기준. 이 기능이 꺼져 있는 기간에는 블록이 보이지 않음"),
+            ("조직 리포트 PDF 다운로드", "레이더 차트, 역량별 변화와 업무 적용 가이드, 현업전이 환경, 추천 과정을 담은 보고용 PDF. 해설을 만들었다면 해설 면도 들어감. 과정마다 KMA 페이지로 가는 버튼이 있음"),
             ("현업전이 환경", "교육 후 검사에서 답한 적용 기회, 상사 지원, 도구·권한, 시간 여건의 평균과 적용 장애요인. 3.0점 미만인 조건은 주황색으로 표시"),
             ("교육과정 검토 우선순위", "교육 후 평균이 목표보다 0.2점 이상 낮은 역량마다 공개교육, 이러닝, 단체교육 문의 과정 카드. 버튼을 누르면 KMA 과정 페이지가 새 창에 열림. "
              "추천 이유에 조직 우선역량과 학습 희망 인원이 붙음. 교육 후에도 변화가 0.2점 미만이고 도구·정보·권한이나 시간·프로세스 평균이 낮은 역량은 "
