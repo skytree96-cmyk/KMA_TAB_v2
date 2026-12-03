@@ -23,6 +23,16 @@ def main():
         result = seed_company(store)
         import json
         print("SUNDAEGUK FIXTURE READY: " + json.dumps(result, ensure_ascii=False), flush=True)
+    if os.environ.get("TAP_SEED_SUNDAEGUK_HEATMAP") == "1":
+        # Test data only: a failure is logged and the service still starts.
+        try:
+            from scripts.seed_sundaeguk import fill_heatmap_answers, seed_company
+            import json
+            seed_company(store)
+            result = fill_heatmap_answers(store)
+            print("SUNDAEGUK HEATMAP READY: " + json.dumps(result, ensure_ascii=False), flush=True)
+        except Exception as exc:
+            print("SUNDAEGUK HEATMAP SKIPPED: " + type(exc).__name__, file=sys.stderr, flush=True)
     print("ACCOUNT DATABASE READY",flush=True)
     os.execv(sys.executable,[sys.executable,"-m","streamlit","run",str(ROOT/"streamlit_app.py"),"--server.address=0.0.0.0","--server.port="+os.environ.get("PORT","8501"),"--client.toolbarMode=minimal"])
 
