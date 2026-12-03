@@ -844,8 +844,7 @@ def _course_entry(index: int, course: Mapping[str, Any], width: float) -> Table:
     return table
 
 
-def _competency_blocks(name: str, group: list[Mapping[str, Any]], first_index: int, width: float,
-                       phase: str = "post") -> list[Table]:
+def _competency_blocks(name: str, group: list[Mapping[str, Any]], first_index: int, width: float) -> list[Table]:
     """One competency as one box: a tinted band with the scores behind the pick, then its courses on white.
 
     The band says why this competency was picked and the white rows say what to take, so the two never
@@ -870,8 +869,7 @@ def _competency_blocks(name: str, group: list[Mapping[str, Any]], first_index: i
                 track_width = 214
                 words[0] = _inline(Chip("응답 결과"), _p(name, size=12, bold=True), inner - track_width - 12)
                 picture = Table([[words, ScoreTrack(None if change is None else _score(score - float(change)), score, target,
-                                                    width=track_width, gap=True, base=colors.white, notch=PALE,
-                                                    labels=("", "교육 전") if phase == "pre" else ("교육 전", "교육 후"))]],
+                                                    width=track_width, gap=True, base=colors.white, notch=PALE)]],
                                 colWidths=[inner - track_width - 12, track_width + 12])
                 picture.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_FLAT, ("LEFTPADDING", (1, 0), (1, 0), 12)]))
                 band = [picture]
@@ -933,7 +931,7 @@ def _hold_panel(holds: list[Mapping[str, Any]], is_org: bool, width: float) -> T
 
 
 def _followup_story(transfer: Mapping[str, Any] | None, courses: list[Mapping[str, Any]] | None, width: float,
-                    holds: list[Mapping[str, Any]] | tuple = (), phase: str = "post") -> list[Any]:
+                    holds: list[Mapping[str, Any]] | tuple = ()) -> list[Any]:
     """Transfer climate (organization only) and follow-up courses, continuing after the competency details."""
     from tap.account_insights import COURSE_INQUIRY_URL, course_context_note, transfer_notes
     is_org = transfer is not None
@@ -968,7 +966,7 @@ def _followup_story(transfer: Mapping[str, Any] | None, courses: list[Mapping[st
         note = course_context_note(transfer)
         sources = "공개교육, 이러닝, 단체교육 문의" if is_org else "공개교육과 이러닝"
         lead.extend([*([_p("교육과정 검토 우선순위", size=12, bold=True), Spacer(1, 4)] if is_org else []),
-                     _p(f"{'교육 전' if phase == 'pre' else '교육 후'} {'평균이' if is_org else '점수가'} 목표보다 0.2점 이상 낮은 역량을 차이가 큰 순서로 골랐습니다.\n"
+                     _p(f"교육 후 {'평균이' if is_org else '점수가'} 목표보다 0.2점 이상 낮은 역량을 차이가 큰 순서로 골랐습니다.\n"
                         f"역량마다 {sources} 과정을 제안합니다. 버튼을 누르면 KMA 과정 페이지가 열립니다.", size=8.4, color=MUTED),
                      *([Spacer(1, 6), _p(note, size=8.8, bold=True, color=TEAL)] if note else []), Spacer(1, 10)])
         if hold_panel is not None:
@@ -980,7 +978,7 @@ def _followup_story(transfer: Mapping[str, Any] | None, courses: list[Mapping[st
             groups.setdefault(str(course["factor_name_ko"]), []).append(course)
         index, blocks = 1, []
         for name, group in groups.items():
-            blocks.extend(_competency_blocks(name, group, index, width, phase))
+            blocks.extend(_competency_blocks(name, group, index, width))
             index += len(group)
         for block in blocks:
             story.extend([KeepTogether(lead + [block]), Spacer(1, 9)])
@@ -1232,24 +1230,73 @@ def prepare_pre_rows(rows: list[Mapping[str, Any]], targets: Mapping[str, Any] |
 
 
 def _pre_card(index: int, row: Mapping[str, Any], width: float) -> Table:
-    padding = 12
+    """One competency in one short row: name and guide, the 1~5 track with the target, the gap."""
+    padding = 7
     inner = width - 2 * padding
     level = _gap_level(row["change"])
     fill, ink = PRE_GAP_CHIPS.get(level, (GREY, MUTED))
-    name = [_p(f"{index:02d}  {row['module_group']}", size=8, bold=True, color=TEAL), Spacer(1, 3),
-            _p(row["factor_name_ko"], size=13, bold=True)]
-    widths = [inner * .32, inner * .5, inner * .18]
-    if row["change"] is None:
-        result: list[Any] = [_p("유효응답 부족", size=8.6, color=MUTED, align=TA_RIGHT), Spacer(1, 4), Chip(level, fill, ink)]
-    else:
-        result = [_p('<font name="TAPMedium" size="8" color="#6e6d66">목표 대비 </font>' + _fmt(row["change"], True), size=16, bold=True,
-                     color=WARN if level == "보완 필요" else INK, align=TA_RIGHT, leading=18, markup=True), Spacer(1, 4), Chip(level, fill, ink)]
-    track = ScoreTrack(None, row["pre_score"], row["target_score"], width=widths[1] - 12, gap=True, labels=("", "교육 전"))
-    top = Table([[name, track, result]], colWidths=widths)
-    top.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_FLAT, ("LEFTPADDING", (1, 0), (1, 0), 6), ("ALIGN", (2, 0), (2, 0), "RIGHT")]))
-    detail = [top, Spacer(1, 6), HRFlowable(width="100%", thickness=.5, color=LINE, spaceBefore=0, spaceAfter=0), Spacer(1, 6),
-              *_sentences(_pre_guidance(row), size=9)]
-    return _panel(detail, width, padding=padding)
+    widths = [inner * .37, inner * .42, inner * .21]
+    value = (_p("유효응답 부족", size=7.8, color=MUTED, align=TA_RIGHT) if row["change"] is None else
+             _p('<font name="TAPMedium" size="7.2" color="#6e6d66">목표 대비 </font>' + _fmt(row["change"], True), size=12.5, bold=True,
+                color=WARN if level == "보완 필요" else INK, align=TA_RIGHT, leading=14, markup=True))
+    # The number and tier ride on the name line: a line of their own made six cards too tall for one page.
+    left = [_p(f'<font color="#1769ff">{index:02d}</font>  {escape(row["factor_name_ko"])}'
+               f'<font name="TAPMedium" size="6.8" color="#6e6d66">  {escape(row["module_group"])}</font>', size=11, bold=True, leading=13, markup=True),
+            Spacer(1, 2), _p(_pre_guidance(row), size=7.6, color=MUTED, leading=10.2)]
+    top = Table([[left, ScoreTrack(None, row["pre_score"], row["target_score"], width=widths[1] - 8, height=36, gap=True, labels=("", "교육 전")),
+                  [value, Spacer(1, 3), Chip(level, fill, ink, size=6.6)]]], colWidths=widths)
+    top.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (2, 0), (2, 0), "RIGHT"), *_FLAT,
+                             ("LEFTPADDING", (1, 0), (1, 0), 6)]))
+    return _panel([top], width, padding=padding)
+
+
+def _pre_course_story(courses: list[Mapping[str, Any]], width: float) -> list[Any]:
+    """The pre report's course picks, compact: one band per competency, its courses two to a row."""
+    head: list[Any] = [Spacer(1, 4), _p("보완 학습 제안", size=16, bold=True), Spacer(1, 3),
+                       _p("교육 전 점수가 목표보다 0.2점 이상 낮은 역량을 차이가 큰 순서로 골랐습니다. 버튼을 누르면 KMA 과정 페이지가 열립니다.",
+                          size=8, color=MUTED), Spacer(1, 6)]
+    if not courses:
+        return [KeepTogether(head + [_panel([_p("목표보다 0.2점 이상 낮은 역량이 없어 제안할 과정이 없습니다.", size=9)], width, padding=10)])]
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for course in courses:
+        groups.setdefault(str(course["factor_name_ko"]), []).append(course)
+    inner = width - 20
+    half = (inner - 12) / 2
+    story: list[Any] = []
+    number = 1
+    for name, group in groups.items():
+        reason = str(group[0].get("reason") or "")
+        band = Table([[_inline(Chip("보완 역량", size=6.6), _p(name, size=10.5, bold=True), inner * .45, gap=6),
+                       _p(reason, size=7.8, bold=True, color=TEAL, align=TA_RIGHT)]], colWidths=[inner * .45, inner * .55])
+        band.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), *_FLAT]))
+        cells = []
+        for course in group:
+            source = str(course.get("source", ""))
+            label = SOURCE_LABELS.get(source) or course.get("delivery_label")
+            meta = [f'<font name="TAPBold" color="{SOURCE_COLORS.get(source, "#6e6d66")}">{escape(str(label))}</font>'] if label else []
+            if course.get("schedule"):
+                meta.append(escape(str(course["schedule"])))
+            url = str(course.get("url") or "")
+            cell: list[Any] = [_inline(NumberBadge(number), _p(unicodedata.normalize("NFKC", str(course["title"])), size=8.6, bold=True, leading=11),
+                                       half, gap=5)]
+            if meta:
+                cell.extend([Spacer(1, 2), _p("  ·  ".join(meta), size=7.2, color=MUTED, markup=True, leading=9.5)])
+            if url.startswith(("https://", "http://")):
+                cell.extend([Spacer(1, 4), LinkButton(BUTTON_LABELS.get(source, "KMA에서 과정 찾기"), url, width=96, height=17, size=7.2)])
+            cells.append(cell)
+            number += 1
+        rows = [cells[i:i + 2] + ([""] if len(cells[i:i + 2]) == 1 else []) for i in range(0, len(cells), 2)]
+        grid = Table(rows, colWidths=[half, half], spaceBefore=0)
+        grid.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), *_FLAT, ("LEFTPADDING", (1, 0), (1, -1), 12),
+                                  ("TOPPADDING", (0, 1), (-1, -1), 8)]))
+        block = Table([[band], [grid]], colWidths=[width], cornerRadii=[10, 10, 10, 10])
+        block.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), PALE), ("BACKGROUND", (0, 1), (0, 1), colors.white),
+            ("BOX", (0, 0), (-1, -1), .6, LINE), ("LINEBELOW", (0, 0), (0, 0), .6, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+        story.extend([KeepTogether(head + [block]), Spacer(1, 6)])
+        head = []
+    return story
 
 
 def _pre_tiles(scored: list[Mapping[str, Any]], width: float) -> Table | None:
@@ -1378,14 +1425,16 @@ def build_pre_report_pdf(project: Mapping[str, Any], rows: list[Mapping[str, Any
     story.append(_panel([row], width, padding=9))
 
     if prepared:
-        story.extend([PageBreak(), _p("역량별 결과와 준비 가이드", size=20, bold=True), Spacer(1, 6),
-                      _p("역량별 교육 전 행동빈도와 목표까지의 거리, 교육 전에 정해 둘 실천 행동입니다.", size=9, color=MUTED), Spacer(1, 3),
-                      _p("※ 행동빈도 구간: 높음 4.20 이상 / 비교적 높음 3.40~4.19 / 중간 2.60~3.39 / 낮음 1.80~2.59 / 매우 낮음 1.00~1.79",
-                         size=7.5, color=MUTED), Spacer(1, 12)])
+        # No page break: the cards follow the first page and the courses follow the cards.
+        head = [_p("역량별 결과와 준비 가이드", size=16, bold=True), Spacer(1, 3),
+                _p("※ 행동빈도 구간: 높음 4.20 이상 / 비교적 높음 3.40~4.19 / 중간 2.60~3.39 / 낮음 1.80~2.59 / 매우 낮음 1.00~1.79",
+                   size=7.5, color=MUTED), Spacer(1, 6)]
         for index, item in enumerate(prepared, 1):
-            story.extend([_pre_card(index, item, width), Spacer(1, 10)])
+            card = _pre_card(index, item, width)
+            story.extend([KeepTogether(head + [card]) if index == 1 else card, Spacer(1, 4)])
+        story.append(Spacer(1, 4))
     if courses is not None:
-        story.extend(_followup_story(None, courses, width, phase="pre"))
+        story.extend(_pre_course_story(courses, width))
 
     def page(canvas, document):
         canvas.saveState()
