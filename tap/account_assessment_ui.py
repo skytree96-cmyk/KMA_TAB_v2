@@ -275,6 +275,8 @@ def _render_results(questions: list[dict[str, Any]], config: Mapping[str, Any], 
                 for r in results
             ], hide_index=True, width="stretch")
             st.html(foot("0(수행 기회 없음)은 점수에 합산하지 않습니다. 유효응답이 부족한 역량은 산출하지 않습니다."))
+            if download is not None:
+                download()
         _render_followup_courses(config, results, phase="pre", interests=pre["payload"].get("learning_interests"))
 
 
@@ -350,6 +352,24 @@ def _render_report_download(assignment: Mapping[str, Any], config: Mapping[str, 
         key=PREFIX + f"own_report_pdf_{assignment.get('id')}",
     )
     st.caption("PDF에는 본인의 교육 전후 결과만 담깁니다. 개인 결과이니 보관과 공유에 유의해 주세요.")
+
+
+def _render_pre_report_download(assignment: Mapping[str, Any], config: Mapping[str, Any], questions: list[dict[str, Any]],
+                                pre: Mapping[str, Any], principal: Mapping[str, Any]) -> None:
+    """Offer the participant's own pre-only PDF, built only from the record loaded for this session."""
+    from tap.account_reports import individual_pre_report_pdf
+
+    project = {"name": assignment.get("project_name"), "config": config,
+               "company_name": assignment.get("company_name") or principal.get("company_name")}
+    subject = " · ".join(str(part) for part in (principal.get("display_name") or "참여자", principal.get("login_id")) if part)
+    st.download_button(
+        "교육 전 리포트 PDF 다운로드", icon=":material/download:", type="secondary",
+        data=lambda: individual_pre_report_pdf(project, questions, pre["payload"]["responses"], subject,
+                                               interests=pre["payload"].get("learning_interests")),
+        file_name="KMA_TAP_나의_교육전_리포트.pdf", mime="application/pdf", on_click="ignore",
+        key=PREFIX + f"own_pre_report_pdf_{assignment.get('id')}",
+    )
+    st.caption("PDF에는 본인의 교육 전 결과만 담깁니다. 개인 결과이니 보관과 공유에 유의해 주세요.")
 
 
 def _render_review(store: Any, token: str, assignment_id: str, phase: str, questions: list[dict[str, Any]], payload: dict[str, Any]) -> None:
@@ -546,7 +566,8 @@ def render_participant(store: Any, token: str, principal: Mapping[str, Any]) -> 
     if active_record and active_record["completed"]:
         st.success(f"{PHASE_LABELS[phase]}가 최종 제출되었습니다. 제출된 응답은 변경할 수 없습니다.")
         if phase == "pre":
-            _render_results(questions, config, active_record)
+            _render_results(questions, config, active_record,
+                            download=lambda: _render_pre_report_download(assignment, config, questions, active_record, principal))
         else:
             try:
                 pre = _checked_record(store.load_assessment(token, assignment_id, "pre"), assignment_id, "pre", codes)

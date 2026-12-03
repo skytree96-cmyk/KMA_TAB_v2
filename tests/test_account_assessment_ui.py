@@ -405,10 +405,29 @@ class ParticipantOwnReportPdfTests(unittest.TestCase):
                                     questions, {c: 3 for c in codes}, {c: 4 for c in codes}, "테스트 참여자 · user001")
         self.assertTrue(pdf.startswith(b"%PDF"))
 
-    def test_pre_only_participant_has_no_pdf_download(self):
+    def test_pre_only_participant_downloads_a_pre_report(self):
         store = MemoryStore()
+        codes = store.config["question_snapshot_codes"]
         store.records["a", "pre"] = {"assignment_id": "a", "phase": "pre", "completed": True,
-                                     "payload": {"responses": {c: 3 for c in store.config["question_snapshot_codes"]}}}
+                                     "payload": {"responses": {c: 3 for c in codes}}}
         app = participant_app(store, focus=False)
         click(app, "교육 전 검사")
-        self.assertEqual(app.get("download_button"), [])
+        self.assertEqual([button.proto.label for button in app.get("download_button")], ["교육 전 리포트 PDF 다운로드"])
+
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            self.skipTest("pypdf is not installed")
+        from io import BytesIO
+        from tap.account_reports import individual_pre_report_pdf
+        questions = _project_questions(store.config)
+        responses = {c: 3 for c in codes}
+        responses.update({q["question_code"]: 0 for q in questions if q["factor_code"] == questions[0]["factor_code"]})
+        pdf = individual_pre_report_pdf({"name": "내 프로젝트", "company_name": "테스트 회사", "config": store.config},
+                                        questions, responses, "테스트 참여자 · user001")
+        text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
+        self.assertIn("개인 교육 전 리포트", text)
+        self.assertIn("목표 대비", text)
+        self.assertIn("미산출", text)  # the competency answered only with 0 is named, not drawn as a low score
+        self.assertNotIn("교육 전후 리포트", text)
+        self.assertNotIn("교육 후 3", text)
