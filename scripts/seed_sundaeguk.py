@@ -147,10 +147,80 @@ def seed_company(store: AccountStore) -> dict:
             return _result(atomic, conn, company, project, True)
 
 
+HEATMAP_FIXTURE = "sundaeguk-heatmap-v1"
+DEPARTMENTS = ("고객서비스팀", "매장운영팀", "품질관리팀")
+# Per department, before/after levels in FACTORS order, so the department heatmap shows different cells:
+# 고객서비스팀 gains on customer focus and execution, 매장운영팀 on collaboration, 품질관리팀 on problem solving.
+HEATMAP_LEVELS = {
+    0: ((2, 3, 2, 3, 3, 3), (4, 4, 3, 3, 3, 4)),
+    1: ((3, 2, 3, 2, 3, 3), (3, 4, 4, 3, 3, 3)),
+    2: ((3, 3, 3, 3, 2, 3), (3, 3, 3, 4, 4, 3)),
+}
+
+
+def _heatmap_payload(config, phase, person, department, now):
+    before, after = HEATMAP_LEVELS[department]
+    payload = _payload(config, phase, person, now)
+    scores = after if phase == "post" else before
+    for index, question in enumerate(config["question_snapshot"]):
+        base = scores[FACTORS.index(question["factor_code"])]
+        payload["responses"][question["question_code"]] = max(1, min(5, base + (person + index) % 3 - 1))
+    if phase == "post":
+        payload["post_transfer_responses"]["resources_authority"] = (4, 3, 2)[department]
+    return payload
+
+
+def fill_heatmap_answers(store: AccountStore) -> dict:
+    """Give pre and post answers to every fixture participant who has none, so each department reaches five.
+
+    Additive only: people with any saved answer (complete or not) are skipped, so the first five and
+    anything a tester typed stay as they are, and reruns change nothing. Answers are stored as of noon on
+    the project's training day, the one day both of its windows contain. Each person's password-change
+    flag is put back as it was; consent is recorded only for people who have not given it.
+    """
+    with store._transaction() as conn:
+        if not store._sqlite:
+            store._execute(conn, "SELECT pg_advisory_xact_lock(847201932)")
+        company = store._one(conn, "SELECT * FROM tap_companies WHERE slug=? AND name=?", (REGISTRATION, COMPANY))
+        projects = store._all(conn, "SELECT * FROM tap_projects WHERE company_id=?", (company["id"],)) if company else []
+        fixtures = [p for p in projects if json.loads(p["config_json"]).get("seed_fixture") == FIXTURE]
+        if len(fixtures) != 1:
+            raise ConflictError("순대국 테스트 프로젝트를 찾지 못해 응답을 넣지 않았습니다.")
+        config = json.loads(fixtures[0]["config_json"])
+        day = datetime.fromisoformat(config["training_date"]).replace(hour=12, tzinfo=KST)
+        project_id = fixtures[0]["id"]
+        rows = store._all(conn, "SELECT a.id AS assignment_id,u.id AS user_id,u.login_id,u.department,u.must_change_password,"
+                                "u.privacy_consent_version FROM tap_assignments a JOIN tap_users u ON u.id=a.user_id "
+                                "WHERE a.project_id=? AND a.active=1 AND u.active=1 "
+                                "AND NOT EXISTS (SELECT 1 FROM tap_assessments s WHERE s.assignment_id=a.id)", (project_id,))
+        todo = [row for row in rows if row["login_id"] in PARTICIPANTS and row["department"] in DEPARTMENTS]
+        atomic = _AtomicStore(store, conn)
+        atomic._clock = day.timestamp
+        for row in todo:
+            person = PARTICIPANTS.index(row["login_id"])
+            consent = (row["privacy_consent_version"] or PRIVACY_CONSENT_VERSION,)
+            atomic._execute(conn, "UPDATE tap_users SET must_change_password=0,privacy_consent_version=?,"
+                                  "privacy_consent_at=COALESCE(privacy_consent_at,?) WHERE id=?",
+                            (*consent, day.isoformat(timespec="seconds"), row["user_id"]))
+            with _internal_session(atomic, conn, row["user_id"]) as token:
+                for phase in ("pre", "post"):
+                    atomic.save_assessment(token, row["assignment_id"], phase,
+                                           _heatmap_payload(config, phase, person, DEPARTMENTS.index(row["department"]), day.timestamp()), True)
+            atomic._execute(conn, "UPDATE tap_users SET must_change_password=? WHERE id=?",
+                            (row["must_change_password"], row["user_id"]))
+        if todo:
+            admin = store._one(conn, "SELECT id FROM tap_users WHERE role='kma' AND active=1 ORDER BY created_at,id LIMIT 1")
+            atomic._audit(conn, admin["id"] if admin else None, "seed_" + HEATMAP_FIXTURE, company["id"])
+        return {**_result(store, conn, company, {"id": project_id, "name": fixtures[0]["name"]}, False),
+                "filled": [row["login_id"] for row in todo]}
+
+
 def main():
     try:
         store = AccountStore(os.environ.get("DATABASE_URL", ""))
         print(json.dumps(seed_company(store), ensure_ascii=False))
+        if "--heatmap" in sys.argv[1:]:
+            print(json.dumps(fill_heatmap_answers(store), ensure_ascii=False))
     except Exception as exc:
         # Database exceptions may carry credentials or infrastructure details.
         print("SUNDAEGUK SEED FAILED: " + type(exc).__name__, file=sys.stderr)
